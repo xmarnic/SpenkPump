@@ -80,7 +80,7 @@ you keep copies of those around from the Google Cloud console.
 ./log-workout.sh
 ```
 
-Defaults to today's date, 06:30 start time, 30 minute duration. Override
+Defaults to today's date, 06:30 start time, 50 minute duration. Override
 with flags:
 
 ```
@@ -113,11 +113,11 @@ for debugging:
 crontab -e
 ```
 
-Add (adjust the path and desired time — this fires at 7:15am Mon–Fri,
-after a 6:30am/30min workout has actually happened):
+Add (adjust the path and desired time — this fires at 7:30am Mon–Fri,
+after a 6:30am/50min workout has actually happened):
 
 ```
-15 7 * * 1-5 /path/to/spenkpump/log-workout.sh >> /home/YOUR_USER/.config/spenkpump/cron.log 2>&1
+30 7 * * 1-5 /path/to/spenkpump/log-workout.sh >> /home/YOUR_USER/.config/spenkpump/cron.log 2>&1
 ```
 
 `log-workout.sh` already writes its own timestamped log to
