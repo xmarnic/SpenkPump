@@ -39,14 +39,19 @@ Scopes requested by this project:
 Health user ID) and `googlehealth.activity_and_fitness.writeonly` (to
 create the workout entry).
 
-**Testing-mode caveat**: while the OAuth client stays unpublished
-("Testing"), Google may cap refresh token lifetime at ~7 days for
-sensitive scopes (health data qualifies). If `log-workout.sh` starts
-failing with exit code 3 after being fine for a while, just re-run
-`setup.sh`. If that becomes a recurring hassle, look into publishing the
-OAuth consent screen — but be aware "restricted" scopes like health data
-typically require Google's app verification process to publish for real,
-which is more overhead than this personal-use case usually needs.
+**Refresh token lifetime**: check the OAuth client's publish status under
+**APIs & Services → Google Auth Platform → Audience** in the Cloud
+Console. If it's **"Testing"**, Google caps refresh token lifetime at
+~7 days for these scopes, and `log-workout.sh` will start failing with
+exit code 3 weekly until you re-run `setup.sh`. Switching the status to
+**"In production"** removes that cap — no app verification needed for
+this, verification is a separate, optional (and for restricted scopes
+like health data, expensive — $500–$4,500/year for a required annual
+third-party security assessment) process that's only needed if you want
+the "unverified app" warning to go away, which isn't worth it for a
+single-user personal script. If the client's already "In production"
+(check first — it may default there), the 7-day cap doesn't apply and
+you can ignore this whole section.
 
 ## 2. Run setup (one time)
 
