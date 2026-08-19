@@ -1,31 +1,52 @@
 # spenkpump
 
-Logs a morning elliptical workout to Fitbit automatically, using a
-self-authorized Fitbit "Personal" OAuth app (your own account only — no
-app review needed).
+Logs a morning elliptical workout to the **Google Health API** (Fitbit's
+successor platform, since Fitbit's legacy Web API sunsets September 2026)
+automatically, using a personal Google Cloud OAuth 2.0 client on your own
+account only.
 
-Replaces the previous Strava-based version (see git history) after Strava
-paywalled API access.
+This feeds into Fitbit/Google Health, which is one of the sources my
+employer's wellness platform (Motivation Alliance) can read from.
+
+Replaces the original Strava-based version (see git history) after Strava
+paywalled API access, and an intermediate Fitbit-legacy-API version (also
+in git history) that was obsoleted mid-build by Fitbit's platform migration.
 
 ## Dependencies
 
-`bash`, `curl`, `jq`, `openssl` (for PKCE), and coreutils `base64`. All of
-these are preinstalled on a standard Ubuntu server/desktop image.
+`bash`, `curl`, `jq`, coreutils `date`. All preinstalled on a standard
+Ubuntu server/desktop image.
 
-## 1. Register a Fitbit app
+## 1. Register a Google Cloud OAuth client
 
-1. Go to https://dev.fitbit.com/apps/new and log in.
-2. Fill out the form:
-   - **OAuth 2.0 Application Type**: `Personal`
-   - **Redirect URL**: `http://localhost:8080/callback`
-   - **Default Access Type**: `Read & Write`
-   - Everything else (name, description, website, organization) can be
-     anything — it's never shown to anyone but you.
-3. Save. You'll get a **Client ID** and **Client Secret** — keep the
-   secret private, `setup.sh` will ask for it next.
+1. Go to https://developers.google.com/health/setup and click "Enable the
+   API and get an OAuth 2.0 Client ID".
+2. Create (or pick) a Google Cloud project.
+3. When asked "Where are you calling from?", choose **Web Server**.
+4. **Authorized redirect URI**: `https://www.google.com` — a literal
+   Google-owned domain, not a server you run. It's a documented trick for
+   non-hosted apps: the authorization code lands in your browser's address
+   bar after redirect, so nothing needs to actually be listening there.
+5. Configure the OAuth consent screen as **External** / **Testing**, and
+   add your own Google account as a test user. This keeps it self-service
+   with no Google app review, same spirit as Fitbit's old "Personal" app
+   type.
+6. Copy the **Client ID** and **Client Secret** (also available in the
+   downloaded `credentials.json`, under `.web.client_id` / `.web.client_secret`).
 
-Scope requested by this project: `activity` (read + write), which is all
-that's needed to look up activity types and create activity log entries.
+Scopes requested by this project:
+`googlehealth.activity_and_fitness.readonly` (to resolve your account's
+Health user ID) and `googlehealth.activity_and_fitness.writeonly` (to
+create the workout entry).
+
+**Testing-mode caveat**: while the OAuth client stays unpublished
+("Testing"), Google may cap refresh token lifetime at ~7 days for
+sensitive scopes (health data qualifies). If `log-workout.sh` starts
+failing with exit code 3 after being fine for a while, just re-run
+`setup.sh`. If that becomes a recurring hassle, look into publishing the
+OAuth consent screen — but be aware "restricted" scopes like health data
+typically require Google's app verification process to publish for real,
+which is more overhead than this personal-use case usually needs.
 
 ## 2. Run setup (one time)
 
@@ -35,16 +56,18 @@ that's needed to look up activity types and create activity log entries.
 
 This will:
 - Prompt for your Client ID / Client Secret and save them to
-  `~/.config/fitbit-logger/config.json`
-- Print an authorization URL for you to open in a browser and approve
-- Ask you to paste back the `code` from the redirect URL (the redirect
-  target is `localhost:8080`, which won't load — that's expected, the
-  `code` param is in the browser's address bar)
+  `~/.config/spenkpump/config.json`
+- Print an authorization URL to open in a browser and approve (you'll see
+  an "unverified app" warning first — click through via Advanced → "Go to
+  [app] (unsafe)"; expected for a personal Testing-mode app)
+- Ask you to paste back the `code` from the `https://www.google.com/?code=...`
+  redirect
 - Exchange that code for an access token + refresh token and save them to
-  `~/.config/fitbit-logger/tokens.json`
+  `~/.config/spenkpump/tokens.json`
 
 Both files are created with `chmod 600` and are **not** stored in this
-repo (see `.gitignore`).
+repo (see `.gitignore`) — nor are `credentials.json` / `secrets.txt` if
+you keep copies of those around from the Google Cloud console.
 
 ## 3. Run it
 
@@ -60,20 +83,21 @@ with flags:
 ```
 
 What it does on each run:
-1. Refreshes the Fitbit access token using the stored refresh token
-   (Fitbit access tokens last ~8h; refresh tokens rotate on every use —
-   the new refresh token is persisted immediately after each refresh).
-2. Resolves the Fitbit `activityId` for "Elliptical" via the activity
-   search endpoint the first time it runs, and caches it to
-   `~/.config/fitbit-logger/activity-id.cache` so subsequent runs skip
-   the lookup.
-3. POSTs a new activity log entry to Fitbit.
+1. Refreshes the Google access token using the stored refresh token
+   (access tokens last ~1h; Google generally does **not** rotate the
+   refresh token on each use, unlike Fitbit's old API, but the script
+   persists a new one if Google ever sends one).
+2. Resolves your Google Health user ID via `users/me/identity`.
+3. Creates an `exercise` data point with `exerciseType: "ELLIPTICAL"` for
+   the given start/end time — no activity-ID lookup needed; Google Health
+   API takes a literal enum string instead of Fitbit's old numeric
+   activity catalog ID.
 
 All runs append a timestamped line to
-`~/.config/fitbit-logger/log-workout.log`, and errors also go to stderr.
+`~/.config/spenkpump/log-workout.log`, and errors also go to stderr.
 Exit codes: `0` success, `1` config/setup missing, `2` network failure,
-`3` token refresh failure (re-run `setup.sh` if your refresh token was
-revoked), `4` activity lookup failure, `5` activity log POST failure.
+`3` token refresh or identity lookup failure (re-run `setup.sh` if your
+refresh token expired or was revoked), `4` activity create failure.
 
 ## 4. Automate with cron
 
@@ -88,19 +112,22 @@ Add (adjust the path and desired time — this fires at 7:15am Mon–Fri,
 after a 6:30am/30min workout has actually happened):
 
 ```
-15 7 * * 1-5 /path/to/spenkpump/log-workout.sh >> /home/YOUR_USER/.config/fitbit-logger/cron.log 2>&1
+15 7 * * 1-5 /path/to/spenkpump/log-workout.sh >> /home/YOUR_USER/.config/spenkpump/cron.log 2>&1
 ```
 
 `log-workout.sh` already writes its own timestamped log to
-`~/.config/fitbit-logger/log-workout.log` regardless of how it's invoked,
-so the redirect above is mainly a safety net for output cron would
-otherwise mail you or drop silently. Check either file if a run seems to
-have failed silently.
+`~/.config/spenkpump/log-workout.log` regardless of how it's invoked, so
+the redirect above is mainly a safety net for output cron would otherwise
+mail you or drop silently. Check either file if a run seems to have
+failed silently — and check for exit code 3 in particular, since that
+usually means the refresh token needs a fresh `setup.sh` run (see the
+Testing-mode caveat above).
 
 ## Files
 
 - `setup.sh` — one-time OAuth setup
 - `log-workout.sh` — daily logging script
-- `.gitignore` — keeps `config.json` / `tokens.json` / cache / logs out
-  of version control (they also live outside this repo, under
-  `~/.config/fitbit-logger/`, as a second layer of protection)
+- `.gitignore` — keeps `config.json` / `tokens.json` / `credentials.json`
+  / `secrets.txt` / logs out of version control (the real config also
+  lives outside this repo, under `~/.config/spenkpump/`, as a second
+  layer of protection)
