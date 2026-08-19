@@ -1,0 +1,5 @@
+# Fitbit OAuth secrets and tokens — never commit these
+config.json
+tokens.json
+activity-id.cache
+*.log

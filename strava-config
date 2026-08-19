@@ -1,8 +1,0 @@
-export client_id="REDACTED"
-export client_secret="REDACTED"
-export refresh_token="REDACTED"
-export script_dir="/home/nic/scripts/spenkpump"
-export strava_api_url="https://www.strava.com/api/v3/activities"
-export strava_token_url="https://www.strava.com/oauth/token"
-
-export time_zone="America/Denver"
