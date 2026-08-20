@@ -22,12 +22,19 @@ LOG_FILE="$CONFIG_DIR/log-workout.log"
 TOKEN_URL="https://oauth2.googleapis.com/token"
 API_BASE="https://health.googleapis.com/v4"
 EXERCISE_TYPE="ELLIPTICAL"
+ELLIPTICAL_MET=5.0  # Compendium of Physical Activities: "elliptical trainer, moderate effort"
 
 DEFAULT_START="06:30"
 DEFAULT_DURATION_MIN=50
+DEFAULT_DISTANCE_MILES=4.68
+DEFAULT_AVG_HR=128
+DEFAULT_WEIGHT_LBS=215
 
 START_TIME="$DEFAULT_START"
 DURATION_MIN="$DEFAULT_DURATION_MIN"
+DISTANCE_MILES="$DEFAULT_DISTANCE_MILES"
+AVG_HR="$DEFAULT_AVG_HR"
+WEIGHT_LBS="$DEFAULT_WEIGHT_LBS"
 LOG_DATE="$(date +%Y-%m-%d)"
 
 while [[ $# -gt 0 ]]; do
@@ -35,6 +42,9 @@ while [[ $# -gt 0 ]]; do
     --date) LOG_DATE="$2"; shift 2 ;;
     --start) START_TIME="$2"; shift 2 ;;
     --duration) DURATION_MIN="$2"; shift 2 ;;
+    --distance-miles) DISTANCE_MILES="$2"; shift 2 ;;
+    --avg-hr) AVG_HR="$2"; shift 2 ;;
+    --weight-lbs) WEIGHT_LBS="$2"; shift 2 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -71,6 +81,20 @@ START_ISO=$(date -d "$LOG_DATE $START_TIME" -Iseconds 2>/dev/null) \
   || fail 1 "Could not parse date/time: '$LOG_DATE $START_TIME'"
 END_ISO=$(date -d "$LOG_DATE $START_TIME $DURATION_MIN minutes" -Iseconds 2>/dev/null) \
   || fail 1 "Could not compute end time."
+
+# Google Health requires startUtcOffset/endUtcOffset alongside startTime/endTime
+# on the exercise interval — Fitbit's display uses this per-datapoint offset to
+# render local time, not the account timezone setting or the tz baked into the
+# RFC3339 offset on startTime/endTime. Omitting it defaults to 0s (UTC) and
+# workouts show up shifted by the local UTC offset.
+offset_to_seconds() {
+  local off="$1" sign=1
+  [[ "$off" == -* ]] && sign=-1
+  off="${off#[-+]}"
+  echo $(( sign * (10#${off:0:2} * 3600 + 10#${off:2:2} * 60) ))
+}
+START_UTC_OFFSET="$(offset_to_seconds "$(date -d "$LOG_DATE $START_TIME" +%z)")s"
+END_UTC_OFFSET="$(offset_to_seconds "$(date -d "$LOG_DATE $START_TIME $DURATION_MIN minutes" +%z)")s"
 
 # --- curl wrapper: distinguishes network failure from HTTP error ---
 # Writes response body to $1, prints HTTP status code to stdout.
@@ -144,12 +168,33 @@ resolve_health_user_id() {
 # --- post the exercise data point ---
 post_workout() {
   local resp_file status resp body
-  body=$(jq -n --arg start "$START_ISO" --arg end "$END_ISO" --arg type "$EXERCISE_TYPE" '{
-    exercise: {
-      interval: { startTime: $start, endTime: $end },
-      exerciseType: $type
+  body=$(jq -n \
+    --arg start "$START_ISO" --arg end "$END_ISO" \
+    --arg startOffset "$START_UTC_OFFSET" --arg endOffset "$END_UTC_OFFSET" \
+    --arg type "$EXERCISE_TYPE" \
+    --argjson miles "$DISTANCE_MILES" --argjson durationMin "$DURATION_MIN" --argjson avgHr "$AVG_HR" \
+    --argjson weightLbs "$WEIGHT_LBS" --argjson met "$ELLIPTICAL_MET" '
+    ($miles * 1609.344 * 1000) as $distanceMm |
+    ($durationMin * 60) as $durationS |
+    ($weightLbs * 0.45359237) as $weightKg |
+    ($met * $weightKg * ($durationMin / 60)) as $calories |
+    {
+      exercise: {
+        interval: {
+          startTime: $start, endTime: $end,
+          startUtcOffset: $startOffset, endUtcOffset: $endOffset
+        },
+        exerciseType: $type,
+        metricsSummary: {
+          distanceMillimeters: $distanceMm,
+          averageSpeedMillimetersPerSecond: ($distanceMm / $durationS),
+          averagePaceSecondsPerMeter: ($durationS / ($distanceMm / 1000)),
+          averageHeartRateBeatsPerMinute: ($avgHr | tostring),
+          caloriesKcal: $calories
+        }
+      }
     }
-  }')
+  ')
 
   resp_file="$(mktemp)"
   status=$(http_call "$resp_file" -X POST "$API_BASE/users/$HEALTH_USER_ID/dataTypes/exercise/dataPoints" \
