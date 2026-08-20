@@ -1,9 +1,11 @@
 #!/bin/bash
-# Logs a morning elliptical workout to Google Health API (Fitbit's
-# successor platform). Intended to run daily via cron, but safe to run
-# manually. Requires setup.sh to have been run once.
+# Logs an elliptical workout to Google Health API (Fitbit's successor
+# platform). Defaults to right now (current date/time). Intended to run
+# daily via cron immediately after a workout, but safe to run manually.
+# Requires setup.sh to have been run once.
 #
 # Usage: log-workout.sh [--date YYYY-MM-DD] [--start HH:MM] [--duration MINUTES]
+#                        [--distance-miles N] [--avg-hr N] [--weight-lbs N]
 #
 # Exit codes:
 #   0  success
@@ -14,23 +16,23 @@
 
 set -uo pipefail
 
-CONFIG_DIR="${SPENKPUMP_CONFIG_DIR:-$HOME/.config/spenkpump}"
-CONFIG_FILE="$CONFIG_DIR/config.json"
-TOKENS_FILE="$CONFIG_DIR/tokens.json"
-LOG_FILE="$CONFIG_DIR/log-workout.log"
+DATA_DIR="${SPENKPUMP_DATA_DIR:-$HOME/.local/share/spenkpump}"
+STATE_DIR="${SPENKPUMP_STATE_DIR:-$HOME/.local/state/spenkpump}"
+CONFIG_FILE="$DATA_DIR/config.json"
+TOKENS_FILE="$DATA_DIR/tokens.json"
+LOG_FILE="$STATE_DIR/spenkpump.log"
 
 TOKEN_URL="https://oauth2.googleapis.com/token"
 API_BASE="https://health.googleapis.com/v4"
 EXERCISE_TYPE="ELLIPTICAL"
 ELLIPTICAL_MET=5.0  # Compendium of Physical Activities: "elliptical trainer, moderate effort"
 
-DEFAULT_START="06:30"
 DEFAULT_DURATION_MIN=50
 DEFAULT_DISTANCE_MILES=4.68
 DEFAULT_AVG_HR=128
 DEFAULT_WEIGHT_LBS=215
 
-START_TIME="$DEFAULT_START"
+START_TIME="$(date +%H:%M)"
 DURATION_MIN="$DEFAULT_DURATION_MIN"
 DISTANCE_MILES="$DEFAULT_DISTANCE_MILES"
 AVG_HR="$DEFAULT_AVG_HR"
@@ -49,7 +51,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-mkdir -p "$CONFIG_DIR"
+mkdir -p "$STATE_DIR"
 touch "$LOG_FILE"
 
 log() {

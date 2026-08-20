@@ -61,14 +61,14 @@ you can ignore this whole section.
 
 This will:
 - Prompt for your Client ID / Client Secret and save them to
-  `~/.config/spenkpump/config.json`
+  `~/.local/share/spenkpump/config.json`
 - Print an authorization URL to open in a browser and approve (you'll see
   an "unverified app" warning first — click through via Advanced → "Go to
   [app] (unsafe)"; expected for a personal Testing-mode app)
 - Ask you to paste back the `code` from the `https://www.google.com/?code=...`
   redirect
 - Exchange that code for an access token + refresh token and save them to
-  `~/.config/spenkpump/tokens.json`
+  `~/.local/share/spenkpump/tokens.json`
 
 Both files are created with `chmod 600` and are **not** stored in this
 repo (see `.gitignore`) — nor are `credentials.json` / `secrets.txt` if
@@ -80,11 +80,14 @@ you keep copies of those around from the Google Cloud console.
 ./log-workout.sh
 ```
 
-Defaults to today's date, 06:30 start time, 50 minute duration. Override
-with flags:
+Defaults to right now for date/start time (i.e. logs a workout that just
+ended), 50 minute duration, 4.68 mile distance, 128 bpm average heart
+rate, 215 lb body weight (used to compute calories). Override with
+flags:
 
 ```
-./log-workout.sh --date 2026-08-19 --start 06:45 --duration 45
+./log-workout.sh --date 2026-08-19 --start 06:45 --duration 45 \
+  --distance-miles 4.5 --avg-hr 130 --weight-lbs 215
 ```
 
 What it does on each run:
@@ -99,29 +102,31 @@ What it does on each run:
    activity catalog ID.
 
 All runs append a timestamped line to
-`~/.config/spenkpump/log-workout.log`, and errors also go to stderr.
+`~/.local/state/spenkpump/spenkpump.log`, and errors also go to stderr.
 Exit codes: `0` success, `1` config/setup missing, `2` network failure,
 `3` token refresh or identity lookup failure (re-run `setup.sh` if your
 refresh token expired or was revoked), `4` activity create failure.
 
 ## 4. Automate with cron
 
-Run daily on weekday mornings, after your workout, with output captured
-for debugging:
+Since the script defaults to "right now" for date/start time, schedule
+cron for whenever your workout actually *starts* (not after it ends) —
+the logged interval will run from that moment to `+50min` (or whatever
+`--duration` you pass), with output captured for debugging:
 
 ```
 crontab -e
 ```
 
-Add (adjust the path and desired time — this fires at 7:30am Mon–Fri,
-after a 6:30am/50min workout has actually happened):
+Add (adjust the path and desired time — this fires at 6:30am Mon–Fri,
+matching when the workout starts):
 
 ```
-30 7 * * 1-5 /path/to/spenkpump/log-workout.sh >> /home/YOUR_USER/.config/spenkpump/cron.log 2>&1
+30 6 * * 1-5 /path/to/spenkpump/log-workout.sh >> /home/YOUR_USER/.local/state/spenkpump/cron.log 2>&1
 ```
 
 `log-workout.sh` already writes its own timestamped log to
-`~/.config/spenkpump/log-workout.log` regardless of how it's invoked, so
+`~/.local/state/spenkpump/spenkpump.log` regardless of how it's invoked, so
 the redirect above is mainly a safety net for output cron would otherwise
 mail you or drop silently. Check either file if a run seems to have
 failed silently — and check for exit code 3 in particular, since that
@@ -133,6 +138,8 @@ Testing-mode caveat above).
 - `setup.sh` — one-time OAuth setup
 - `log-workout.sh` — daily logging script
 - `.gitignore` — keeps `config.json` / `tokens.json` / `credentials.json`
-  / `secrets.txt` / logs out of version control (the real config also
-  lives outside this repo, under `~/.config/spenkpump/`, as a second
-  layer of protection)
+  / `secrets.txt` / logs out of version control (the real credentials
+  also live outside this repo, under `~/.local/share/spenkpump/`, as a
+  second layer of protection; logs live separately under
+  `~/.local/state/spenkpump/`, since they're disposable and shouldn't be
+  swept up by a `~/.config` backup)

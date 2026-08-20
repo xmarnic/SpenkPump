@@ -9,9 +9,9 @@
 
 set -euo pipefail
 
-CONFIG_DIR="${SPENKPUMP_CONFIG_DIR:-$HOME/.config/spenkpump}"
-CONFIG_FILE="$CONFIG_DIR/config.json"
-TOKENS_FILE="$CONFIG_DIR/tokens.json"
+DATA_DIR="${SPENKPUMP_DATA_DIR:-$HOME/.local/share/spenkpump}"
+CONFIG_FILE="$DATA_DIR/config.json"
+TOKENS_FILE="$DATA_DIR/tokens.json"
 
 AUTHORIZE_URL="https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL="https://oauth2.googleapis.com/token"
@@ -25,8 +25,8 @@ for bin in curl jq; do
   fi
 done
 
-mkdir -p "$CONFIG_DIR"
-chmod 700 "$CONFIG_DIR"
+mkdir -p "$DATA_DIR"
+chmod 700 "$DATA_DIR"
 
 cat <<'EOF'
 === Google Health API Setup ===
